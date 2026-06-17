@@ -1,0 +1,4 @@
+.netlify/
+deploy_netlify.sh
+netlify_deploy.py
+process_sprites.py

@@ -1,0 +1,5 @@
+{"maps":[
+{"id":"free_play","name":"프리 플레이","desc":"문제 없이 무한 달리기!","difficulty":0,"icon":"🏃","color":"#FF6B6B","file":null,"qCount":0},
+{"id":"econ_basic","name":"경제학 기초","desc":"수요·공급부터 외부효과까지 핵심 10문제","difficulty":1,"icon":"📊","color":"#4A90D9","file":"econ_basic.json","qCount":10},
+{"id":"macro_econ","name":"거시경제학","desc":"통화·재정·필립스곡선 5문제","difficulty":2,"icon":"🏦","color":"#9B59B6","file":"macro_econ.json","qCount":5}
+]}

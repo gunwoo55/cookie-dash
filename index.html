@@ -1,1124 +1,656 @@
 <!DOCTYPE html>
 <html lang="ko">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
-  <title>🍪 쿠키런 - Cookie Dash</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <script>p5.disableFriendlyErrors = true;</script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.11.3/p5.min.js"></script>
-  <style>
-    * { margin: 0; padding: 0; box-sizing: border-box; }
-    html, body {
-      width: 100%; height: 100%; overflow: hidden;
-      background: #1a0a2e;
-      font-family: 'Fredoka', sans-serif;
-      display: flex; align-items: center; justify-content: center;
-    }
-    canvas {
-      display: block;
-      box-shadow: 0 0 40px rgba(255,100,200,0.3);
-      border-radius: 8px;
-    }
-    #loading {
-      position: fixed; top: 50%; left: 50%;
-      transform: translate(-50%, -50%);
-      color: #fff; font-size: 24px; font-family: 'Fredoka', sans-serif;
-    }
-  </style>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0,user-scalable=no">
+<title>🍪 쿠키 대시 - Cookie Dash</title>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&display=swap" rel="stylesheet">
+<script>p5.disableFriendlyErrors=true;</script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.11.3/p5.min.js"></script>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{width:100%;height:100%;overflow:hidden;background:#1a0a2e;font-family:'Fredoka',sans-serif;display:flex;align-items:center;justify-content:center}
+canvas{display:block;box-shadow:0 0 40px rgba(255,100,200,.3);border-radius:8px}
+#loading{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);color:#fff;font-size:24px}
+</style>
 </head>
 <body>
 <div id="loading">🍪 로딩 중...</div>
 <script>
-// ═══════════════════════════════════════════
-// CONFIG
-// ═══════════════════════════════════════════
-const W = 1280, H = 720;
-const GROUND_Y = 580;
-const PLAYER_X = 260;
-const GRAVITY = 0.75;
-const JUMP_POWER = -17;
-const DJUMP_POWER = -15;
-const SLIDE_MS = 600;
-const INIT_SPEED = 7;
-const MAX_SPEED = 16;
-const SPEED_INC = 0.0008;
+// ═══ CONFIG ═══
+const W=1280,H=720,GROUND_Y=580,PLAYER_X=260;
+const GRAVITY=0.75,JUMP_P=-17,DJUMP_P=-15;
+const INIT_SPD=7,MAX_SPD=16,SPD_INC=0.0008;
+const LANE_Y=[240,360,480,580];
+const QUIZ_DIST=1500; // distance between quizzes
 
-// ═══════════════════════════════════════════
-// STATE
-// ═══════════════════════════════════════════
-let gameState = 'MENU';
-let score = 0, coins = 0, highScore = 0;
-let gameSpeed = INIT_SPEED;
-let hearts = 3, maxHearts = 3;
-let combo = 0, comboTimer = 0;
-let invincible = 0;
-let shakeAmt = 0;
-let bgScroll = 0, groundScroll = 0;
-let frameCnt = 0;
-let obstacleTimer = 0, collectibleTimer = 0;
-let distance = 0;
-let player;
-let obstacles = [], collectibles = [], particles = [], floatTexts = [];
-let bgParticles = [];
-let muted = false;
+// ═══ STATE ═══
+let gs='LOBBY'; // game state
+let score=0,coins=0,hiScore=0;
+let gSpd=INIT_SPD,hearts=3,maxH=3;
+let combo=0,comboT=0,inv=0,shake=0;
+let bgS=0,gS=0,fc=0,dist=0;
+let obsT=0,colT=0;
+let player,obstacles=[],collectibles=[],particles=[],ftexts=[],bgP=[];
+let muted=false,audioCtx=null;
+let cookieFrames=[],bgImg,gndImg,obsImg,jellyImg,coinImg;
+let mapsData=null,currentMap=null,qIdx=0,qDist=0,correctCount=0;
+let quizGate=null,lobbySel=0,lobbyScroll=0;
+let mapScores={}; // best scores per map
 
-// Images
-let cookieFrames = [];
-let bgImg, groundImg, obstacleImg, jellyImg, coinImg;
-let assetsLoaded = false;
+// ═══ AUDIO ═══
+function iA(){if(audioCtx)return;try{audioCtx=new(window.AudioContext||window.webkitAudioContext)()}catch(e){}}
+function tone(f,d,t='sine',v=.12,s=null){if(!audioCtx||muted)return;let o=audioCtx.createOscillator(),g=audioCtx.createGain();o.type=t;o.frequency.setValueAtTime(f,audioCtx.currentTime);if(s)o.frequency.exponentialRampToValueAtTime(Math.max(s,1),audioCtx.currentTime+d);g.gain.setValueAtTime(v,audioCtx.currentTime);g.gain.exponentialRampToValueAtTime(.001,audioCtx.currentTime+d);o.connect(g);g.connect(audioCtx.destination);o.start();o.stop(audioCtx.currentTime+d)}
+const sJump=()=>tone(300,.15,'sine',.1,600),sDJump=()=>tone(500,.12,'triangle',.1,900),sJelly=()=>tone(800,.08,'sine',.08,1000),sCoin=()=>tone(1200,.06,'square',.06,1600),sHit=()=>tone(150,.3,'sawtooth',.15,50),sOver=()=>tone(400,.5,'sine',.12,80),sCombo=n=>tone(600+n*80,.1,'triangle',.08,900+n*80);
+const sCorrect=()=>{tone(523,.1,'sine',.1,659);setTimeout(()=>{tone(659,.1,'sine',.1,784);setTimeout(()=>tone(784,.15,'sine',.1,1047),100)},100)};
+const sWrong=()=>{tone(200,.2,'sawtooth',.12,100);setTimeout(()=>tone(150,.2,'sawtooth',.1,80),150)};
+const sComplete=()=>{tone(523,.12,'sine',.1,659);setTimeout(()=>{tone(659,.12,'sine',.1,784);setTimeout(()=>{tone(784,.12,'sine',.1,1047);setTimeout(()=>tone(1047,.3,'sine',.12,1319),120)},120)},120)};
+const sLobby=()=>tone(440,.08,'sine',.06,660);
 
-// Audio
-let audioCtx = null;
-
-// ═══════════════════════════════════════════
-// AUDIO (Web Audio API)
-// ═══════════════════════════════════════════
-function initAudio() {
-  if (audioCtx) return;
-  try { audioCtx = new (window.AudioContext || window.webkitAudioContext)(); } catch(e) {}
+// ═══ PLAYER ═══
+class Player{
+constructor(){this.x=PLAYER_X;this.y=GROUND_Y;this.vy=0;this.onG=true;this.j=0;this.sliding=false;this.slT=0;this.af=0;this.at=0;this.rot=0;this.sq=1;this.rD=0;this.lane=1}
+jump(){if(this.sliding)return;if(this.j<2){this.vy=this.j===0?JUMP_P:DJUMP_P;this.j++;this.onG=false;this.sq=.7;sJump();for(let i=0;i<6;i++)particles.push(new P(this.x,GROUND_Y,Math.random()*6-3,Math.random()*-3-2,[200,180,150],20,.6))}}
+slide(){if(!this.onG||this.sliding)return;this.sliding=true;this.slT=millis();this.sq=1.3;for(let i=0;i<8;i++)particles.push(new P(this.x-20,GROUND_Y-10,Math.random()*-4-1,Math.random()*2-1,[200,180,150],25,.5))}
+update(){
+if(gs==='QUIZ_INTRO'||gs==='QUIZ_CHOOSING'||gs==='QUIZ_RESULT'){
+this.y=lerp(this.y,LANE_Y[this.lane],.15);this.vy=0;this.onG=false;this.rot=0;this.sq=lerp(this.sq,1,.1);this.at++;if(this.at>=7){this.at=0;this.af=(this.af+1)%4}return}
+if(!this.onG){this.vy+=GRAVITY;this.y+=this.vy;this.rot=constrain(this.vy*.02,-.3,.4);if(this.y>=GROUND_Y){this.y=GROUND_Y;this.vy=0;this.onG=true;this.j=0;this.rot=0;this.sq=1.3;for(let i=0;i<5;i++)particles.push(new P(this.x,GROUND_Y,Math.random()*8-4,Math.random()*-2-1,[200,180,150],18,.5))}}
+if(this.sliding&&millis()-this.slT>600)this.sliding=false;
+this.sq=lerp(this.sq,1,.15);
+this.at++;if(this.at>=7&&this.onG&&!this.sliding){this.at=0;this.af=(this.af+1)%4}
+if(this.onG&&!this.sliding){this.rD++;if(this.rD>=10){this.rD=0;particles.push(new P(this.x-15,GROUND_Y-2,Math.random()*-1.5-.5,Math.random()*-1.5-.5,[200,180,150],12,.3))}}
 }
-function tone(freq, dur, type='sine', vol=0.12, sweepTo=null) {
-  if (!audioCtx || muted) return;
-  let o = audioCtx.createOscillator();
-  let g = audioCtx.createGain();
-  o.type = type;
-  o.frequency.setValueAtTime(freq, audioCtx.currentTime);
-  if (sweepTo) o.frequency.exponentialRampToValueAtTime(Math.max(sweepTo,1), audioCtx.currentTime + dur);
-  g.gain.setValueAtTime(vol, audioCtx.currentTime);
-  g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + dur);
-  o.connect(g); g.connect(audioCtx.destination);
-  o.start(); o.stop(audioCtx.currentTime + dur);
+hitbox(){if(gs.startsWith('QUIZ')){let s=50;return{x:this.x-s/2,y:LANE_Y[this.lane]-s/2,w:s,h:s}}return this.sliding?{x:this.x-35,y:this.y-30,w:70,h:30}:{x:this.x-28,y:this.y-95,w:56,h:95}}
+draw(){
+let f=cookieFrames[this.af];if(!f)return;
+push();translate(this.x,this.y);
+if(inv>0&&Math.floor(inv/4)%2===0){pop();return}
+if(gs.startsWith('QUIZ')){let bh=80,bw=80*f.width/f.height;imageMode(CENTER);image(f,0,-bh/2,bw,bh);pop();return}
+if(this.sliding){rotate(-.15);scale(this.sq*1.3,this.sq*.5)}else if(!this.onG){rotate(this.rot);scale(this.sq,2-this.sq)}else{scale(this.sq,2-this.sq)}
+let tH=110,sF=tH/f.height,dw=f.width*sF,dh=f.height*sF;imageMode(CENTER);image(f,0,-dh/2,dw,dh);pop()
 }
-function sJump()    { tone(300, 0.15, 'sine', 0.1, 600); }
-function sDJump()   { tone(500, 0.12, 'triangle', 0.1, 900); }
-function sJelly()   { tone(800, 0.08, 'sine', 0.08, 1000); }
-function sCoin()    { tone(1200, 0.06, 'square', 0.06, 1600); }
-function sHit()     { tone(150, 0.3, 'sawtooth', 0.15, 50); }
-function sOver()    { tone(400, 0.5, 'sine', 0.12, 80); }
-function sCombo(n)  { tone(600 + n*80, 0.1, 'triangle', 0.08, 900 + n*80); }
-
-// ═══════════════════════════════════════════
-// PLAYER CLASS
-// ═══════════════════════════════════════════
-class Player {
-  constructor() {
-    this.x = PLAYER_X;
-    this.y = GROUND_Y;
-    this.vy = 0;
-    this.onGround = true;
-    this.jumps = 0;
-    this.sliding = false;
-    this.slideT = 0;
-    this.animFrame = 0;
-    this.animTimer = 0;
-    this.rot = 0;
-    this.squash = 1;
-    this.runDust = 0;
-  }
-
-  jump() {
-    if (this.sliding) return;
-    if (this.jumps < 2) {
-      this.vy = this.jumps === 0 ? JUMP_POWER : DJUMP_POWER;
-      this.jumps++;
-      this.onGround = false;
-      this.squash = 0.7;
-      if (this.jumps === 1) sJump(); else sDJump();
-      // Jump dust
-      for (let i = 0; i < 6; i++) {
-        particles.push(new Particle(this.x, GROUND_Y, random(-3,3), random(-2,-5), [200,180,150], 20, 0.6));
-      }
-    }
-  }
-
-  slide() {
-    if (!this.onGround || this.sliding) return;
-    this.sliding = true;
-    this.slideT = millis();
-    this.squash = 1.4;
-    // Slide dust
-    for (let i = 0; i < 8; i++) {
-      particles.push(new Particle(this.x - 20, GROUND_Y - 10, random(-5,-1), random(-1,1), [200,180,150], 25, 0.5));
-    }
-  }
-
-  update() {
-    // Physics
-    if (!this.onGround) {
-      this.vy += GRAVITY;
-      this.y += this.vy;
-      this.rot = constrain(this.vy * 0.02, -0.3, 0.4);
-      if (this.y >= GROUND_Y) {
-        this.y = GROUND_Y;
-        this.vy = 0;
-        this.onGround = true;
-        this.jumps = 0;
-        this.rot = 0;
-        this.squash = 1.3;
-        // Landing dust
-        for (let i = 0; i < 5; i++) {
-          particles.push(new Particle(this.x, GROUND_Y, random(-4,4), random(-1,-3), [200,180,150], 18, 0.5));
-        }
-      }
-    }
-
-    // Slide timeout
-    if (this.sliding && millis() - this.slideT > SLIDE_MS) {
-      this.sliding = false;
-    }
-
-    // Squash recovery
-    this.squash = lerp(this.squash, 1, 0.15);
-
-    // Animation
-    this.animTimer++;
-    if (this.animTimer >= 7 && this.onGround && !this.sliding) {
-      this.animTimer = 0;
-      this.animFrame = (this.animFrame + 1) % 4;
-    }
-
-    // Running dust
-    if (this.onGround && !this.sliding) {
-      this.runDust++;
-      if (this.runDust >= 10) {
-        this.runDust = 0;
-        particles.push(new Particle(this.x - 15, GROUND_Y - 2, random(-2,-0.5), random(-0.5,-1.5), [200,180,150], 12, 0.3));
-      }
-    }
-  }
-
-  getHitbox() {
-    if (this.sliding) {
-      return { x: this.x - 35, y: this.y - 30, w: 70, h: 30 };
-    }
-    return { x: this.x - 28, y: this.y - 95, w: 56, h: 95 };
-  }
-
-  draw() {
-    let frame = cookieFrames[this.animFrame];
-    if (!frame) return;
-
-    push();
-    translate(this.x, this.y);
-
-    // Invincibility flash
-    if (invincible > 0 && Math.floor(invincible / 4) % 2 === 0) {
-      pop();
-      return;
-    }
-
-    // Slide: compress and tilt
-    if (this.sliding) {
-      rotate(-0.15);
-      scale(this.squash * 1.3, this.squash * 0.5);
-    } else if (!this.onGround) {
-      // Jumping: rotate based on velocity
-      rotate(this.rot);
-      scale(this.squash, 2 - this.squash);
-    } else {
-      scale(this.squash, 2 - this.squash);
-    }
-
-    // Draw character frame centered at feet
-    let targetH = 110;
-    let scaleF = targetH / frame.height;
-    let dw = frame.width * scaleF;
-    let dh = frame.height * scaleF;
-    imageMode(CENTER);
-    image(frame, 0, -dh / 2, dw, dh);
-
-    pop();
-  }
 }
 
-// ═══════════════════════════════════════════
-// OBSTACLE CLASS
-// ═══════════════════════════════════════════
-class Obstacle {
-  constructor(type) {
-    this.type = type; // 'ground' or 'high'
-    this.x = W + 100;
-    this.y = GROUND_Y;
-    this.w = type === 'ground' ? 160 : 120;
-    this.h = type === 'ground' ? 80 : 55;
-  }
-
-  update() {
-    this.x -= gameSpeed;
-  }
-
-  getHitbox() {
-    if (this.type === 'ground') {
-      return { x: this.x - this.w/2 + 10, y: this.y - this.h, w: this.w - 20, h: this.h };
-    }
-    // High obstacle - slide under
-    return { x: this.x - this.w/2 + 10, y: this.y - 130, w: this.w - 20, h: 55 };
-  }
-
-  draw() {
-    if (this.type === 'ground') {
-      // Candy cane spikes - use sprite
-      if (obstacleImg) {
-        let scaleF = this.w / obstacleImg.width;
-        let dw = this.w;
-        let dh = obstacleImg.height * scaleF;
-        imageMode(CENTER);
-        image(obstacleImg, this.x, this.y - dh/2, dw, dh);
-      } else {
-        // Fallback drawn obstacle
-        fill(220, 50, 50);
-        noStroke();
-        for (let i = -2; i <= 2; i++) {
-          triangle(this.x + i*30 - 12, this.y, this.x + i*30 + 12, this.y, this.x + i*30, this.y - 50);
-        }
-        fill(255, 255, 255);
-        rect(this.x - 70, this.y - 10, 140, 10, 5);
-      }
-    } else {
-      // High candy bar - slide under (drawn)
-      push();
-      // Chocolate bar
-      fill(60, 35, 20);
-      stroke(30, 15, 5);
-      strokeWeight(3);
-      rect(this.x - this.w/2, this.y - 130, this.w, 55, 10);
-      // Chocolate squares
-      noStroke();
-      fill(80, 50, 30);
-      for (let i = 0; i < 3; i++) {
-        for (let j = 0; j < 2; j++) {
-          rect(this.x - this.w/2 + 10 + i*35, this.y - 125 + j*25, 30, 20, 4);
-        }
-      }
-      // Sprinkles on top
-      for (let i = 0; i < 6; i++) {
-        fill(random(100,255), random(100,255), random(100,255));
-        let sx = this.x - this.w/2 + 15 + i*18;
-        ellipse(sx, this.y - 132, 6, 3);
-      }
-      // Hanging strands
-      stroke(60, 35, 20);
-      strokeWeight(4);
-      line(this.x - 30, this.y - 75, this.x - 30, this.y - 60);
-      line(this.x + 30, this.y - 75, this.x + 30, this.y - 60);
-      pop();
-    }
-  }
-
-  isOffscreen() { return this.x < -200; }
+// ═══ OBSTACLE ═══
+class Obstacle{
+constructor(t){this.type=t;this.x=W+100;this.y=GROUND_Y;this.w=t==='ground'?160:120;this.h=t==='ground'?80:55}
+update(){this.x-=gSpd}
+hitbox(){return this.type==='ground'?{x:this.x-this.w/2+10,y:this.y-this.h,w:this.w-20,h:this.h}:{x:this.x-this.w/2+10,y:this.y-130,w:this.w-20,h:55}}
+draw(){
+if(this.type==='ground'){if(obsImg){let sF=this.w/obsImg.width,dh=obsImg.height*sF;imageMode(CENTER);image(obsImg,this.x,this.y-dh/2,this.w,dh)}else{fill(220,50,50);noStroke();for(let i=-2;i<=2;i++)triangle(this.x+i*30-12,this.y,this.x+i*30+12,this.y,this.x+i*30,this.y-50);fill(255);rect(this.x-70,this.y-10,140,10,5)}}
+else{push();fill(60,35,20);stroke(30,15,5);strokeWeight(3);rect(this.x-this.w/2,this.y-130,this.w,55,10);noStroke();fill(80,50,30);for(let i=0;i<3;i++)for(let j=0;j<2;j++)rect(this.x-this.w/2+10+i*35,this.y-125+j*25,30,20,4);pop()}
+}
+off(){return this.x<-200}
 }
 
-// ═══════════════════════════════════════════
-// COLLECTIBLE CLASS
-// ═══════════════════════════════════════════
-class Collectible {
-  constructor(x, y, type) {
-    this.x = x; this.y = y;
-    this.type = type; // 'jelly', 'coin', 'bigjelly'
-    this.collected = false;
-    this.bob = random(TWO_PI);
-    this.rot = 0;
-    this.scale = 1;
-    this.value = type === 'coin' ? 5 : type === 'bigjelly' ? 50 : 10;
-    this.size = type === 'bigjelly' ? 70 : type === 'coin' ? 40 : 45;
-  }
-
-  update() {
-    this.x -= gameSpeed;
-    this.bob += 0.08;
-    this.rot += 0.05;
-    // Magnet effect when close
-    let dx = player.x - this.x;
-    let dy = (player.y - 50) - this.y;
-    let d = Math.sqrt(dx*dx + dy*dy);
-    if (d < 120 && !this.collected) {
-      this.x += dx * 0.15;
-      this.y += dy * 0.15;
-    }
-  }
-
-  getHitbox() {
-    return { x: this.x - this.size/2, y: this.y - this.size/2, w: this.size, h: this.size };
-  }
-
-  draw() {
-    if (this.collected) return;
-    push();
-    translate(this.x, this.y + Math.sin(this.bob) * 5);
-    let img = this.type === 'coin' ? coinImg : jellyImg;
-    if (img) {
-      let dw = this.size;
-      let dh = this.size * (img.height / img.width);
-      if (this.type === 'coin') {
-        rotate(this.rot);
-        // Coin spin effect
-        dw = this.size * Math.abs(Math.cos(this.rot));
-        dw = Math.max(dw, 8);
-      }
-      imageMode(CENTER);
-      image(img, 0, 0, dw, dh);
-    } else {
-      // Fallback
-      noStroke();
-      if (this.type === 'coin') {
-        fill(255, 200, 50);
-        ellipse(0, 0, this.size, this.size);
-        fill(255, 230, 100);
-        ellipse(0, 0, this.size * 0.7, this.size * 0.7);
-      } else {
-        fill(255, 100, 180);
-        ellipse(0, 0, this.size, this.size * 0.8);
-        fill(255, 180, 220);
-        ellipse(-this.size*0.15, -this.size*0.15, this.size*0.3, this.size*0.3);
-      }
-    }
-    pop();
-  }
-
-  isOffscreen() { return this.x < -100; }
+// ═══ COLLECTIBLE ═══
+class Collectible{
+constructor(x,y,t){this.x=x;this.y=y;this.type=t;this.collected=false;this.bob=Math.random()*6.28;this.rot=0;this.val=t==='coin'?5:t==='bigjelly'?50:10;this.sz=t==='bigjelly'?70:t==='coin'?40:45}
+update(){this.x-=gSpd;this.bob+=.08;this.rot+=.05;let dx=player.x-this.x,dy=(player.y-50)-this.y,d=Math.sqrt(dx*dx+dy*dy);if(d<120&&!this.collected){this.x+=dx*.15;this.y+=dy*.15}}
+hitbox(){return{x:this.x-this.sz/2,y:this.y-this.sz/2,w:this.sz,h:this.sz}}
+draw(){
+if(this.collected)return;push();translate(this.x,this.y+Math.sin(this.bob)*5);
+let img=this.type==='coin'?coinImg:jellyImg;
+if(img){let dw=this.sz,dh=this.sz*img.height/img.width;if(this.type==='coin'){rotate(this.rot);dw=this.sz*Math.abs(Math.cos(this.rot));dw=Math.max(dw,8)}imageMode(CENTER);image(img,0,0,dw,dh)}
+else{noStroke();if(this.type==='coin'){fill(255,200,50);ellipse(0,0,this.sz,this.sz);fill(255,230,100);ellipse(0,0,this.sz*.7,this.sz*.7)}else{fill(255,100,180);ellipse(0,0,this.sz,this.sz*.8);fill(255,180,220);ellipse(-this.sz*.15,-this.sz*.15,this.sz*.3,this.sz*.3)}}pop()
+}
+off(){return this.x<-100}
 }
 
-// ═══════════════════════════════════════════
-// PARTICLE CLASS
-// ═══════════════════════════════════════════
-class Particle {
-  constructor(x, y, vx, vy, col, size, life) {
-    this.x = x; this.y = y;
-    this.vx = vx; this.vy = vy;
-    this.col = col;
-    this.size = size;
-    this.life = life;
-    this.maxLife = life;
-    this.gravity = 0.1;
-  }
-  update() {
-    this.x += this.vx;
-    this.y += this.vy;
-    this.vy += this.gravity;
-    this.life -= 0.016;
-  }
-  draw() {
-    if (this.life <= 0) return;
-    let a = (this.life / this.maxLife) * 255;
-    noStroke();
-    fill(this.col[0], this.col[1], this.col[2], a);
-    let s = this.size * (this.life / this.maxLife);
-    ellipse(this.x, this.y, s, s);
-  }
-  dead() { return this.life <= 0; }
+// ═══ PARTICLE ═══
+class P{
+constructor(x,y,vx,vy,c,s,l){this.x=x;this.y=y;this.vx=vx;this.vy=vy;this.col=c;this.size=s;this.life=l;this.ml=l;this.g=.1}
+update(){this.x+=this.vx;this.y+=this.vy;this.vy+=this.g;this.life-=.016}
+draw(){if(this.life<=0)return;let a=(this.life/this.ml)*255;noStroke();fill(this.col[0],this.col[1],this.col[2],a);let s=this.size*(this.life/this.ml);ellipse(this.x,this.y,s,s)}
+dead(){return this.life<=0}
 }
 
-// ═══════════════════════════════════════════
-// FLOATING TEXT CLASS
-// ═══════════════════════════════════════════
-class FloatText {
-  constructor(x, y, txt, col, sz=28) {
-    this.x = x; this.y = y;
-    this.txt = txt;
-    this.col = col;
-    this.sz = sz;
-    this.life = 1;
-    this.vy = -2.5;
-  }
-  update() {
-    this.y += this.vy;
-    this.vy *= 0.95;
-    this.life -= 0.018;
-  }
-  draw() {
-    if (this.life <= 0) return;
-    push();
-    textAlign(CENTER, CENTER);
-    textSize(this.sz);
-    textStyle(BOLD);
-    let a = this.life * 255;
-    // Outline
-    fill(0, 0, 0, a * 0.5);
-    text(this.txt, this.x + 2, this.y + 2);
-    fill(this.col[0], this.col[1], this.col[2], a);
-    text(this.txt, this.x, this.y);
-    pop();
-  }
-  dead() { return this.life <= 0; }
+// ═══ FLOAT TEXT ═══
+class FT{
+constructor(x,y,t,c,s=28){this.x=x;this.y=y;this.txt=t;this.col=c;this.sz=s;this.life=1;this.vy=-2.5}
+update(){this.y+=this.vy;this.vy*=.95;this.life-=.018}
+draw(){if(this.life<=0)return;push();textAlign(CENTER,CENTER);textSize(this.sz);textStyle(BOLD);let a=this.life*255;fill(0,0,0,a*.5);text(this.txt,this.x+2,this.y+2);fill(this.col[0],this.col[1],this.col[2],a);text(this.txt,this.x,this.y);pop()}
+dead(){return this.life<=0}
 }
 
-// ═══════════════════════════════════════════
-// PRELOAD
-// ═══════════════════════════════════════════
-function preload() {
-  bgImg = loadImage('assets/background.png', () => {}, () => { bgImg = null; });
-  groundImg = loadImage('assets/ground.png', () => {}, () => { groundImg = null; });
-  obstacleImg = loadImage('assets/obstacle.png', () => {}, () => { obstacleImg = null; });
-  jellyImg = loadImage('assets/jelly.png', () => {}, () => { jellyImg = null; });
-  coinImg = loadImage('assets/coin.png', () => {}, () => { coinImg = null; });
-  for (let i = 0; i < 4; i++) {
-    let idx = i;
-    cookieFrames[i] = loadImage(`assets/cookie_run_${i}.png`, () => {}, () => { cookieFrames[idx] = null; });
-  }
+// ═══ QUIZ GATE ═══
+class QuizGate{
+constructor(q){
+this.q=q;this.phase='intro';this.timer=0;this.gateX=W+300;this.playerLane=1;this.answered=false;this.correct=false;this.gateSpeed=2.5;this.laneColors=[[74,144,217],[80,200,120],[255,153,51],[155,89,182]];
+this.gateReachedX=PLAYER_X+40;this.flashTimer=0;this.flashColor=null;
+}
+update(){
+if(this.phase==='intro'){this.timer++;if(this.timer>90){this.phase='choosing';this.timer=0;this.gateX=W+200}}
+else if(this.phase==='choosing'){
+this.gateX-=this.gateSpeed;
+if(this.gateX<=this.gateReachedX&&!this.answered){
+this.answered=true;this.correct=(player.lane===this.q.answer);this.phase='result';this.timer=0;this.onAnswer()
+}
+}
+else if(this.phase==='result'){this.timer++;this.gateX-=gSpd*0.3;if(this.timer>150)return'done'}
+return null
+}
+onAnswer(){
+if(this.correct){
+sCorrect();combo++;comboT=120;let pts=100*(1+Math.floor(combo/3));score+=pts;
+ftexts.push(new FT(player.x,player.y-80,'✅ 정답! +'+pts,[100,255,100],30));
+for(let i=0;i<20;i++){let a=Math.random()*6.28,sp=Math.random()*5+2;particles.push(new P(player.x,player.y,Math.cos(a)*sp,Math.sin(a)*sp,[Math.random()*100+100,255,Math.random()*100+100],Math.random()*12+8,.7))}
+this.flashColor=[100,255,100];this.flashTimer=30
+}else{
+sWrong();hearts--;inv=60;shake=15;combo=0;
+ftexts.push(new FT(player.x,player.y-80,'❌ 오답!',[255,80,80],30));
+for(let i=0;i<15;i++){let a=Math.random()*6.28,sp=Math.random()*4+1;particles.push(new P(player.x,player.y,Math.cos(a)*sp,Math.sin(a)*sp,[255,Math.random()*100+50,Math.random()*80+50],Math.random()*14+8,.6))}
+this.flashColor=[255,80,80];this.flashTimer=30;
+if(hearts<=0)setTimeout(()=>gameOver(),100)
+}
+if(this.correct)correctCount++
+}
+drawLanes(alpha=1){
+push();
+for(let i=0;i<4;i++){
+let y=LANE_Y[i]-40,h=110;
+let c=this.laneColors[i];
+let isCurrent=i===player.lane;
+let bgA=isCurrent?0.35:0.15;
+fill(c[0],c[1],c[2],255*bgA*alpha);
+noStroke();
+rect(0,y,W,h);
+if(isCurrent){stroke(c[0],c[1],c[2],255*alpha);strokeWeight(4);noFill();rect(0,y,W,h)}
+}
+pop()
+}
+drawChoices(){
+push();textAlign(LEFT,CENTER);textSize(20);textStyle(BOLD);
+for(let i=0;i<4;i++){
+let y=LANE_Y[i]+10;let c=this.laneColors[i];
+let prefix=['①','②','③','④'][i];
+let isCorrect=this.phase==='result'&&i===this.q.answer;
+let isWrong=this.phase==='result'&&i===player.lane&&!this.correct;
+fill(255,255,255,230);text(prefix+' '+this.q.choices[i],20,y);
+if(isCorrect){fill(100,255,100);text(' ← 정답',20+textWidth(this.q.choices[i])+40,y)}
+else if(isWrong){fill(255,80,80);text(' ← 오답',20+textWidth(this.q.choices[i])+40,y)}
+}pop()
+}
+drawQuestion(){
+push();textAlign(CENTER,CENTER);textSize(22);textStyle(BOLD);
+let y=130;
+// Background panel
+fill(0,0,0,180);noStroke();let qw=textWidth(this.q.q);
+rect(W/2-qw/2-20,y-25,qw+40,50,12);
+fill(255,255,255);text(this.q.q,W/2,y);pop()
+}
+drawGate(){
+if(this.phase==='intro')return;
+push();
+let gx=this.gateX;
+// Draw wall for each lane
+for(let i=0;i<4;i++){
+let y=LANE_Y[i]-40,h=110;
+if(i===this.q.answer){
+// Correct lane - draw portal opening
+noStroke();
+// Portal glow
+for(let r=0;r<3;r++){
+fill(100,255,150,40-r*10);
+ellipse(gx+40,y+h/2,90-r*20,h-10-r*10);
+}
+// Portal frame
+stroke(100,255,150,200);strokeWeight(3);noFill();
+rect(gx,y,80,h,10);
+// Cookie portal icon
+fill(200,150,100,150);noStroke();
+ellipse(gx+40,y+h/2,40,40);
+fill(100,60,30,100);
+ellipse(gx+35,y+h/2-5,8,8);ellipse(gx+45,y+h/2+5,6,6);ellipse(gx+42,y+h/2-8,5,5)
+}else{
+// Wrong lane - solid wall
+fill(80,50,30,220);stroke(40,20,10);strokeWeight(3);
+rect(gx,y,80,h);
+// Spikes on wall
+fill(220,50,50,200);noStroke();
+for(let s=0;s<4;s++)triangle(gx+s*20,y,gx+s*20+20,y,gx+s*20+10,y-15);
+}
+}
+// Gate label
+fill(0,0,0,180);noStroke();rect(gx-30,LANE_Y[0]-60,140,30,8);
+fill(255,255,255);textAlign(CENTER,CENTER);textSize(14);textStyle(BOLD);
+text('관문',gx+40,LANE_Y[0]-45);
+pop()
+}
+drawTimer(){
+if(this.phase!=='choosing')return;
+push();let pct=constrain((this.gateX-this.gateReachedX)/(W+200-this.gateReachedX),0,1);
+let bw=300,bx=W/2-bw/2,by=60;
+fill(0,0,0,150);noStroke();rect(bx-5,by-5,bw+10,20,10);
+fill(255,200,50);rect(bx,by,bw*pct,10,5);
+pop()
+}
+drawExplanation(){
+if(this.phase!=='result')return;
+push();let a=Math.min(this.timer/30,1)*220;
+textAlign(CENTER,CENTER);textSize(18);textStyle(NORMAL);
+let exp=this.q.explanation;let ew=textWidth(exp);
+fill(0,0,0,a*0.8);noStroke();rect(W/2-ew/2-15,H-80,ew+30,40,10);
+fill(255,255,255,a);
+text(exp,W/2,H-60);pop()
+}
 }
 
-// ═══════════════════════════════════════════
-// SETUP
-// ═══════════════════════════════════════════
-function setup() {
-  createCanvas(W, H);
-  pixelDensity(1);
-  textFont('Fredoka');
-  highScore = parseInt(localStorage.getItem('cookieDashHigh') || '0');
-  player = new Player();
-
-  // Background sprinkles
-  for (let i = 0; i < 40; i++) {
-    bgParticles.push({
-      x: random(W), y: random(H * 0.6),
-      vx: random(-0.5, -1.5), vy: random(-0.2, 0.2),
-      size: random(3, 8), col: [random(100,255), random(100,255), random(100,255)],
-      rot: random(TWO_PI), rotS: random(-0.05, 0.05)
-    });
-  }
-
-  document.getElementById('loading').style.display = 'none';
-  assetsLoaded = true;
+// ═══ PRELOAD ═══
+function preload(){
+bgImg=loadImage('assets/background.png',()=>{},()=>{bgImg=null});
+gndImg=loadImage('assets/ground.png',()=>{},()=>{gndImg=null});
+obsImg=loadImage('assets/obstacle.png',()=>{},()=>{obsImg=null});
+jellyImg=loadImage('assets/jelly.png',()=>{},()=>{jellyImg=null});
+coinImg=loadImage('assets/coin.png',()=>{},()=>{coinImg=null});
+for(let i=0;i<4;i++){let idx=i;cookieFrames[i]=loadImage(`assets/cookie_run_${i}.png`,()=>{},()=>{cookieFrames[idx]=null})}
+// Load maps manifest
+mapsData=loadJSON('assets/maps/maps.json',()=>{},()=>{mapsData=null})
 }
 
-// ═══════════════════════════════════════════
-// DRAW (main loop)
-// ═══════════════════════════════════════════
-function draw() {
-  frameCnt++;
-
-  // Apply screen shake
-  push();
-  if (shakeAmt > 0) {
-    translate(random(-shakeAmt, shakeAmt), random(-shakeAmt, shakeAmt));
-    shakeAmt *= 0.88;
-    if (shakeAmt < 0.3) shakeAmt = 0;
-  }
-
-  if (gameState === 'MENU') drawMenu();
-  else if (gameState === 'PLAYING') { updateGame(); drawGame(); drawHUD(); }
-  else if (gameState === 'PAUSED') { drawGame(); drawHUD(); drawPauseOverlay(); }
-  else if (gameState === 'GAMEOVER') { drawGame(); drawHUD(); drawGameOver(); }
-
-  pop();
+// ═══ SETUP ═══
+function setup(){
+createCanvas(W,H);pixelDensity(1);textFont('Fredoka');
+player=new Player();
+for(let i=0;i<40;i++)bgP.push({x:random(W),y:random(H*.6),vx:random(-1.5,-.5),vy:random(-.2,.2),sz:random(3,8),col:[random(100,255),random(100,255),random(100,255)],rot:random(6.28),rs:random(-.05,.05)});
+document.getElementById('loading').style.display='none'
 }
 
-// ═══════════════════════════════════════════
-// MENU
-// ═══════════════════════════════════════════
-function drawMenu() {
-  drawBackground(0.3);
-  drawGround(0.3);
-  drawBgParticles();
-
-  // Idle character
-  player.animTimer++;
-  if (player.animTimer >= 10) {
-    player.animTimer = 0;
-    player.animFrame = (player.animFrame + 1) % 4;
-  }
-  player.draw();
-
-  // Title
-  push();
-  textAlign(CENTER, CENTER);
-  // Title shadow
-  fill(0, 0, 0, 100);
-  textSize(82); textStyle(BOLD);
-  text('🍪 COOKIE DASH', W/2 + 4, 170 + 4);
-  // Title gradient effect
-  fill(255, 200, 100);
-  text('🍪 COOKIE DASH', W/2, 170);
-
-  // Subtitle
-  fill(255, 150, 200);
-  textSize(30); textStyle(NORMAL);
-  let bounce = Math.sin(frameCnt * 0.06) * 5;
-  text('쿠키런 스타일 엔드리스 러너', W/2, 230 + bounce);
-
-  // Instructions
-  fill(255, 255, 255, 220);
-  textSize(22);
-  text('_SPACE / 클릭 / 탭 → 점프 (더블 점프 가능!)', W/2, 340);
-  text('↓ / S → 슬라이드', W/2, 375);
-  text('젤리와 코인을 모아서 점수 올리기!', W/2, 410);
-
-  // Start prompt
-  let pulse = (Math.sin(frameCnt * 0.08) + 1) * 0.5;
-  fill(255, 220, 100, 150 + pulse * 105);
-  textSize(36); textStyle(BOLD);
-  text('▶ 시작하려면 클릭!', W/2, 480);
-
-  // High score
-  if (highScore > 0) {
-    fill(255, 200, 150, 200);
-    textSize(20); textStyle(NORMAL);
-    text(`🏆 최고 점수: ${highScore}`, W/2, 530);
-  }
-
-  // Credits
-  fill(255, 255, 255, 100);
-  textSize(14);
-  text('M / P → 음소거 / 일시정지', W/2, H - 20);
-  pop();
+// ═══ DRAW ═══
+function draw(){
+fc++;push();
+if(shake>0){translate(random(-shake,shake),random(-shake,shake));shake*=.88;if(shake<.3)shake=0}
+if(gs==='LOBBY')drawLobby();
+else if(gs==='PLAYING'){updateGame();drawGame();drawHUD()}
+else if(gs==='QUIZ_INTRO'||gs==='QUIZ_CHOOSING'||gs==='QUIZ_RESULT'){updateQuiz();drawGame();drawQuizOverlay();drawHUD()}
+else if(gs==='PAUSED'){drawGame();drawHUD();drawPause()}
+else if(gs==='MAP_COMPLETE'){drawGame();drawMapComplete()}
+else if(gs==='GAMEOVER'){drawGame();drawHUD();drawGameOver()}
+pop()
 }
 
-// ═══════════════════════════════════════════
-// GAME UPDATE
-// ═══════════════════════════════════════════
-function updateGame() {
-  // Speed increase
-  gameSpeed = Math.min(MAX_SPEED, gameSpeed + SPEED_INC);
-  distance += gameSpeed;
-  score = Math.floor(distance / 10);
-
-  // Scroll
-  bgScroll += gameSpeed * 0.25;
-  groundScroll += gameSpeed;
-
-  // Player
-  player.update();
-
-  // Invincibility
-  if (invincible > 0) invincible--;
-
-  // Combo timer
-  if (comboTimer > 0) {
-    comboTimer--;
-    if (comboTimer <= 0) combo = 0;
-  }
-
-  // Spawn obstacles
-  obstacleTimer--;
-  if (obstacleTimer <= 0) {
-    spawnObstacle();
-    obstacleTimer = Math.max(45, 90 - gameSpeed * 3) + random(20, 50);
-  }
-
-  // Spawn collectibles
-  collectibleTimer--;
-  if (collectibleTimer <= 0) {
-    spawnCollectibles();
-    collectibleTimer = random(60, 120);
-  }
-
-  // Update obstacles
-  for (let o of obstacles) o.update();
-  obstacles = obstacles.filter(o => !o.isOffscreen());
-
-  // Update collectibles
-  for (let c of collectibles) c.update();
-  collectibles = collectibles.filter(c => !c.isOffscreen() && !c.collected);
-
-  // Update particles
-  for (let p of particles) p.update();
-  particles = particles.filter(p => !p.dead());
-
-  // Update floating texts
-  for (let t of floatTexts) t.update();
-  floatTexts = floatTexts.filter(t => !t.dead());
-
-  // Collisions
-  checkCollisions();
-
-  // Update bg particles
-  for (let p of bgParticles) {
-    p.x += p.vx;
-    p.y += p.vy;
-    p.rot += p.rotS;
-    if (p.x < -10) { p.x = W + 10; p.y = random(H * 0.6); }
-  }
+// ═══ LOBBY ═══
+function drawLobby(){
+drawBg(.3);drawBgP();drawGnd(.3);
+push();// Dim overlay
+fill(0,0,0,120);noStroke();rect(0,0,W,H);
+// Title
+textAlign(CENTER,CENTER);textSize(64);textStyle(BOLD);
+fill(0,0,0,150);text('🍪 쿠키 대시',W/2+3,73);
+fill(255,200,100);text('🍪 쿠키 대시',W/2,70);
+// Subtitle
+textSize(24);textStyle(NORMAL);fill(255,150,200);
+text('맵을 선택하세요',W/2,115);
+// Map cards
+let maps=mapsData?mapsData.maps:[];
+if(!maps||maps.length===0){
+fill(255,100,100);textSize(22);text('맵이 없습니다. 맵을 추가해주세요!',W/2,300)
+}
+let cardW=900,cardH=100,gap=15,startY=160;
+for(let i=0;i<maps.length;i++){
+let m=maps[i];let y=startY+i*(cardH+gap)-lobbyScroll;
+if(y<-cardH||y>H)continue;
+let x=W/2-cardW/2;
+let isSelected=i===lobbySel;
+let isHover=mouseX>=x&&mouseX<=x+cardW&&mouseY>=y&&mouseY<=y+cardH;
+// Card bg
+let mc=m.color||'#FF6B6B';let r=parseInt(mc.substr(1,2),16),g=parseInt(mc.substr(3,2),16),b=parseInt(mc.substr(5,2),16);
+fill(r,g,b,isSelected?200:isHover?160:120);noStroke();
+if(isSelected){stroke(255,220,100);strokeWeight(4)}
+rect(x,y,cardW,cardH,16);
+// Icon circle
+fill(255,255,255,80);noStroke();ellipse(x+55,y+50,70,70);
+textAlign(CENTER,CENTER);textSize(36);fill(255);
+text(m.icon||'🎮',x+55,y+50);
+// Map name
+textAlign(LEFT,CENTER);textSize(26);textStyle(BOLD);fill(255);
+text(m.name,x+110,y+30);
+// Description
+textSize(15);textStyle(NORMAL);fill(255,255,255,200);
+text(m.desc,x+110,y+55);
+// Difficulty stars
+let stars='';for(let s=0;s<3;s++)stars+=s<m.difficulty?'★':'☆';
+textSize(18);fill(255,220,100);text(stars,x+110,y+78);
+// Question count
+if(m.file){textSize(14);fill(255,255,255,180);text('문제 '+getMapQCount(m)+'개',x+cardW-200,y+30)}
+// Best score
+let bs=mapScores[m.id]||0;textSize(14);fill(255,200,50);
+text(bs>0?'🏆 최고: '+bs:'🏆 기록 없음',x+cardW-200,y+55);
+}
+// Info text
+textAlign(CENTER,CENTER);textSize(14);fill(255,255,255,150);textStyle(NORMAL);
+text('📚 공부 파일을 AI에게 넘겨주면 새 맵이 추가됩니다!',W/2,H-50);
+text('↑↓: 맵 선택  |  Space/클릭: 시작  |  M: 음소거',W/2,H-25);
+pop()
 }
 
-// ═══════════════════════════════════════════
-// SPAWN
-// ═══════════════════════════════════════════
-function spawnObstacle() {
-  let type = random() < 0.65 ? 'ground' : 'high';
-  obstacles.push(new Obstacle(type));
+function getMapQCount(m){if(!m.file)return 0;return m.qCount||'?'}
+function getBestScore(id){return mapScores[id]||0}
 
-  // Sometimes spawn double obstacle
-  if (gameSpeed > 10 && random() < 0.15) {
-    let o2 = new Obstacle(type === 'ground' ? 'high' : 'ground');
-    o2.x = W + 100 + random(180, 280);
-    obstacles.push(o2);
-  }
+// ═══ GAME UPDATE ═══
+function updateGame(){
+gSpd=Math.min(MAX_SPD,gSpd+SPD_INC);dist+=gSpd;score=Math.floor(dist/10)+coins*5+correctCount*100;
+bgS+=gSpd*.25;gS+=gSpd;
+player.update();
+if(inv>0)inv--;
+if(comboT>0){comboT--;if(comboT<=0)combo=0}
+obsT--;if(obsT<=0){spawnObs();obsT=Math.max(45,90-gSpd*3)+random(20,50)}
+colT--;if(colT<=0){spawnCol();colT=random(60,120)}
+for(let o of obstacles)o.update();obstacles=obstacles.filter(o=>!o.off());
+for(let c of collectibles)c.update();collectibles=collectibles.filter(c=>!c.off()&&!c.collected);
+for(let p of particles)p.update();particles=particles.filter(p=>!p.dead());
+for(let t of ftexts)t.update();ftexts=ftexts.filter(t=>!t.dead());
+checkCollisions();
+for(let p of bgP){p.x+=p.vx;p.y+=p.vy;p.rot+=p.rs;if(p.x<-10){p.x=W+10;p.y=random(H*.6)}}
+// Check if quiz should trigger
+if(currentMap&&currentMap.questions&&qIdx<currentMap.questions.length){
+qDist+=gSpd;
+if(qDist>=QUIZ_DIST){startQuiz()}
+}
 }
 
-function spawnCollectibles() {
-  let pattern = Math.floor(random(5));
-  let baseX = W + 50;
-  let type = random() < 0.6 ? 'jelly' : 'coin';
-
-  switch (pattern) {
-    case 0: // Horizontal line
-      let lineY = random() < 0.5 ? GROUND_Y - 50 : GROUND_Y - 150;
-      for (let i = 0; i < 5; i++) {
-        collectibles.push(new Collectible(baseX + i * 45, lineY, type));
-      }
-      break;
-    case 1: // Arc (jump trajectory)
-      for (let i = 0; i < 7; i++) {
-        let t = i / 6;
-        let x = baseX + i * 45;
-        let y = GROUND_Y - 50 - Math.sin(t * PI) * 180;
-        collectibles.push(new Collectible(x, y, 'jelly'));
-      }
-      break;
-    case 2: // Ground level coins
-      for (let i = 0; i < 4; i++) {
-        collectibles.push(new Collectible(baseX + i * 50, GROUND_Y - 35, 'coin'));
-      }
-      break;
-    case 3: // Big jelly bonus
-      collectibles.push(new Collectible(baseX, GROUND_Y - 120, 'bigjelly'));
-      for (let i = 1; i <= 3; i++) {
-        collectibles.push(new Collectible(baseX + i * 45, GROUND_Y - 120, 'jelly'));
-      }
-      break;
-    case 4: // Zigzag
-      for (let i = 0; i < 6; i++) {
-        let y = i % 2 === 0 ? GROUND_Y - 80 : GROUND_Y - 160;
-        collectibles.push(new Collectible(baseX + i * 45, y, type));
-      }
-      break;
-  }
+function updateQuiz(){
+player.update();
+if(gs==='QUIZ_INTRO'||gs==='QUIZ_CHOOSING'){
+// Slow scroll
+bgS+=gSpd*.05;gS+=gSpd*.05;
+}
+let result=quizGate?quizGate.update():null;
+if(quizGate)quizGate.flashTimer=Math.max(0,quizGate.flashTimer-1);
+for(let p of particles)p.update();particles=particles.filter(p=>!p.dead());
+for(let t of ftexts)t.update();ftexts=ftexts.filter(t=>!t.dead());
+if(result==='done'){
+if(hearts<=0){gameOver();return}
+qIdx++;qDist=0;
+if(currentMap&&qIdx>=currentMap.questions.length){
+gs='MAP_COMPLETE';sComplete();
+let bs=mapScores[currentMap.id]||0;
+if(score>bs){mapScores[currentMap.id]=score;try{localStorage.setItem('cookieDash_map_'+currentMap.id,score.toString())}catch(e){}}
+}else{
+gs='PLAYING';gSpd=INIT_SPD;
+}
+quizGate=null
+}
 }
 
-// ═══════════════════════════════════════════
-// COLLISION
-// ═══════════════════════════════════════════
-function aabb(a, b) {
-  return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+// ═══ QUIZ ═══
+function startQuiz(){
+if(!currentMap||!currentMap.questions)return;
+if(qIdx>=currentMap.questions.length)return;
+gs='QUIZ_INTRO';
+quizGate=new QuizGate(currentMap.questions[qIdx]);
+player.lane=1;player.vy=0;player.onG=false;player.sliding=false;player.j=0;
+obstacles=[];collectibles=[]
 }
 
-function checkCollisions() {
-  let pBox = player.getHitbox();
-
-  // Obstacles
-  if (invincible <= 0) {
-    for (let o of obstacles) {
-      if (aabb(pBox, o.getHitbox())) {
-        hearts--;
-        invincible = 90; // 1.5s at 60fps
-        shakeAmt = 18;
-        sHit();
-        combo = 0;
-        // Hit particles
-        for (let i = 0; i < 15; i++) {
-          let ang = random(TWO_PI);
-          let spd = random(2, 7);
-          particles.push(new Particle(player.x, player.y - 50,
-            Math.cos(ang) * spd, Math.sin(ang) * spd,
-            [255, random(50,150), random(50,100)], random(15,30), 0.6));
-        }
-        floatTexts.push(new FloatText(player.x, player.y - 120, '아야!', [255,80,80], 32));
-        if (hearts <= 0) {
-          gameOver();
-        }
-        break;
-      }
-    }
-  }
-
-  // Collectibles
-  for (let c of collectibles) {
-    if (c.collected) continue;
-    if (aabb(pBox, c.getHitbox())) {
-      c.collected = true;
-      combo++;
-      comboTimer = 120;
-      let pts = c.value * (1 + Math.floor(combo / 5));
-      score += pts;
-      if (c.type === 'coin') { coins++; sCoin(); }
-      else if (c.type === 'bigjelly') { sJelly(); sCombo(combo); }
-      else { sJelly(); }
-      if (combo % 5 === 0 && combo > 0) sCombo(combo);
-
-      // Heart recovery from big jelly
-      if (c.type === 'bigjelly' && hearts < maxHearts) {
-        hearts++;
-        floatTexts.push(new FloatText(c.x, c.y - 30, '❤️+1', [255,100,150], 28));
-      }
-
-      // Score popup
-      let txt = `+${pts}`;
-      if (combo >= 5) txt += ` x${1+Math.floor(combo/5)}`;
-      floatTexts.push(new FloatText(c.x, c.y, txt,
-        c.type === 'coin' ? [255,200,50] : [255,150,200], 24));
-
-      // Collect particles
-      let pcol = c.type === 'coin' ? [255,200,50] : [255,150,200];
-      for (let i = 0; i < 8; i++) {
-        let ang = random(TWO_PI);
-        let spd = random(1, 4);
-        particles.push(new Particle(c.x, c.y, Math.cos(ang)*spd, Math.sin(ang)*spd, pcol, random(8,16), 0.5));
-      }
-    }
-  }
+function drawQuizOverlay(){
+if(!quizGate)return;
+// Flash effect
+if(quizGate.flashTimer>0&&quizGate.flashColor){
+push();let a=quizGate.flashTimer/30*100;
+fill(quizGate.flashColor[0],quizGate.flashColor[1],quizGate.flashColor[2],a);
+noStroke();rect(0,0,W,H);pop()
+}
+// Dim background slightly during quiz
+push();fill(0,0,0,60);noStroke();rect(0,0,W,H);pop();
+// Draw lanes
+quizGate.drawLanes(gs==='QUIZ_INTRO'?Math.min(quizGate.timer/90,1):1);
+// Draw choices
+quizGate.drawChoices();
+// Draw question
+quizGate.drawQuestion();
+// Draw gate
+quizGate.drawGate();
+// Draw timer
+quizGate.drawTimer();
+// Draw explanation
+quizGate.drawExplanation();
+// Quiz intro banner
+if(gs==='QUIZ_INTRO'&&quizGate.timer<60){
+push();let t=quizGate.timer/60;let y=200-200*(1-t);
+textAlign(CENTER,CENTER);textSize(40);textStyle(BOLD);
+fill(0,0,0,200);text('📝 문제 출제!',W/2+3,y+3);
+fill(255,200,100);text('📝 문제 출제!',W/2,y);pop()
+}
+// Lane indicator
+push();textAlign(LEFT,CENTER);textSize(16);fill(255,255,255,200);
+text('↑↓ 또는 1/2/3/4로 레인 이동',20,H-25);pop()
 }
 
-// ═══════════════════════════════════════════
-// GAME OVER
-// ═══════════════════════════════════════════
-function gameOver() {
-  gameState = 'GAMEOVER';
-  sOver();
-  shakeAmt = 25;
-  if (score > highScore) {
-    highScore = score;
-    localStorage.setItem('cookieDashHigh', highScore.toString());
-  }
-  // Death particles
-  for (let i = 0; i < 25; i++) {
-    let ang = random(TWO_PI);
-    let spd = random(3, 10);
-    particles.push(new Particle(player.x, player.y - 50,
-      Math.cos(ang)*spd, Math.sin(ang)*spd,
-      [200,150,100], random(15,30), 0.8));
-  }
+// ═══ SPAWN ═══
+function spawnObs(){
+let t=Math.random()<.65?'ground':'high';
+obstacles.push(new Obstacle(t));
+if(gSpd>10&&Math.random()<.15){let o2=new Obstacle(t==='ground'?'high':'ground');o2.x=W+100+random(180,280);obstacles.push(o2)}
+}
+function spawnCol(){
+let p=Math.floor(random(5));let bX=W+50;let t=Math.random()<.6?'jelly':'coin';
+switch(p){
+case 0:let lY=Math.random()<.5?GROUND_Y-50:GROUND_Y-150;for(let i=0;i<5;i++)collectibles.push(new Collectible(bX+i*45,lY,t));break;
+case 1:for(let i=0;i<7;i++){let ti=i/6;collectibles.push(new Collectible(bX+i*45,GROUND_Y-50-Math.sin(ti*Math.PI)*180,'jelly'))}break;
+case 2:for(let i=0;i<4;i++)collectibles.push(new Collectible(bX+i*50,GROUND_Y-35,'coin'));break;
+case 3:collectibles.push(new Collectible(bX,GROUND_Y-120,'bigjelly'));for(let i=1;i<=3;i++)collectibles.push(new Collectible(bX+i*45,GROUND_Y-120,'jelly'));break;
+case 4:for(let i=0;i<6;i++){let y=i%2===0?GROUND_Y-80:GROUND_Y-160;collectibles.push(new Collectible(bX+i*45,y,t))}break
+}
 }
 
-function resetGame() {
-  score = 0; coins = 0; distance = 0;
-  gameSpeed = INIT_SPEED;
-  hearts = maxHearts;
-  combo = 0; comboTimer = 0;
-  invincible = 0; shakeAmt = 0;
-  bgScroll = 0; groundScroll = 0;
-  obstacleTimer = 60; collectibleTimer = 30;
-  obstacles = []; collectibles = []; particles = []; floatTexts = [];
-  player = new Player();
-  gameState = 'PLAYING';
+// ═══ COLLISION ═══
+function aabb(a,b){return a.x<b.x+b.w&&a.x+a.w>b.x&&a.y<b.y+b.h&&a.y+a.h>b.y}
+function checkCollisions(){
+if(gs!=='PLAYING')return;
+let pb=player.hitbox();
+if(inv<=0){for(let o of obstacles){if(aabb(pb,o.hitbox())){hearts--;inv=90;shake=18;sHit();combo=0;
+for(let i=0;i<15;i++){let a=random(6.28),sp=random(2,7);particles.push(new P(player.x,player.y-50,Math.cos(a)*sp,Math.sin(a)*sp,[255,random(50,150),random(50,100)],random(15,30),.6))}
+ftexts.push(new FT(player.x,player.y-120,'아야!',[255,80,80],32));
+if(hearts<=0)gameOver();break}}}
+for(let c of collectibles){if(c.collected)continue;if(aabb(pb,c.hitbox())){c.collected=true;combo++;comboT=120;let pts=c.val*(1+Math.floor(combo/5));score+=pts;
+if(c.type==='coin'){coins++;sCoin()}else if(c.type==='bigjelly'){sJelly();sCombo(combo);if(hearts<maxH){hearts++;ftexts.push(new FT(c.x,c.y-30,'❤️+1',[255,100,150],28))}}else{sJelly()}
+if(combo%5===0&&combo>0)sCombo(combo);
+let txt='+'+pts;if(combo>=5)txt+=' x'+(1+Math.floor(combo/5));
+ftexts.push(new FT(c.x,c.y,txt,c.type==='coin'?[255,200,50]:[255,150,200],24));
+let pc=c.type==='coin'?[255,200,50]:[255,150,200];
+for(let i=0;i<8;i++){let a=random(6.28),sp=random(1,4);particles.push(new P(c.x,c.y,Math.cos(a)*sp,Math.sin(a)*sp,pc,random(8,16),.5))}}}
 }
 
-// ═══════════════════════════════════════════
-// DRAW GAME
-// ═══════════════════════════════════════════
-function drawGame() {
-  drawBackground(1);
-  drawBgParticles();
-  drawGround(1);
+// ═══ GAME OVER / RESET ═══
+function gameOver(){gs='GAMEOVER';sOver();shake=25;
+if(!currentMap){if(score>hiScore){hiScore=score;try{localStorage.setItem('cookieDashHi',hiScore.toString())}catch(e){}}}
+else{let bs=mapScores[currentMap.id]||0;if(score>bs){mapScores[currentMap.id]=score;try{localStorage.setItem('cookieDash_map_'+currentMap.id,score.toString())}catch(e){}}}
+for(let i=0;i<25;i++){let a=random(6.28),sp=random(3,10);particles.push(new P(player.x,player.y-50,Math.cos(a)*sp,Math.sin(a)*sp,[200,150,100],random(15,30),.8))}
+}
+function resetGame(){
+score=0;coins=0;dist=0;gSpd=INIT_SPD;
+maxH=currentMap?5:3;hearts=maxH;
+combo=0;comboT=0;inv=0;shake=0;bgS=0;gS=0;
+obsT=60;colT=30;obstacles=[];collectibles=[];particles=[];ftexts=[];player=new Player();
+qIdx=0;qDist=0;correctCount=0;quizGate=null;gs='PLAYING'
+}
+function backToLobby(){gs='LOBBY';resetGame();gs='LOBBY';currentMap=null;qIdx=0;correctCount=0;quizGate=null}
 
-  // Collectibles (behind player)
-  for (let c of collectibles) c.draw();
-
-  // Obstacles
-  for (let o of obstacles) o.draw();
-
-  // Player
-  player.draw();
-
-  // Particles (foreground)
-  for (let p of particles) p.draw();
-
-  // Floating texts
-  for (let t of floatTexts) t.draw();
+// ═══ DRAW GAME ═══
+function drawGame(){
+drawBg(1);drawBgP();drawGnd(1);
+if(gs==='PLAYING'){for(let c of collectibles)c.draw();for(let o of obstacles)o.draw()}
+player.draw();
+for(let p of particles)p.draw();
+for(let t of ftexts)t.draw()
 }
 
-// ═══════════════════════════════════════════
-// BACKGROUND
-// ═══════════════════════════════════════════
-function drawBackground(speedMult) {
-  // Sky gradient
-  push();
-  noStroke();
-  for (let y = 0; y < H; y += 4) {
-    let t = y / H;
-    let r = lerp(180, 255, t);
-    let g = lerp(100, 180, t);
-    let b = lerp(200, 150, t);
-    fill(r, g, b);
-    rect(0, y, W, 4);
-  }
-  pop();
-
-  // Background image (parallax)
-  if (bgImg) {
-    let scroll = bgScroll * speedMult;
-    let bgW = W;
-    let bgH = H;
-    let imgRatio = bgImg.width / bgImg.height;
-    let drawH = H * 0.85;
-    let drawW = drawH * imgRatio;
-
-    // Tile background
-    let offset = scroll % drawW;
-    imageMode(CORNER);
-    image(bgImg, -offset, 0, drawW, drawH);
-    image(bgImg, -offset + drawW, 0, drawW, drawH);
-    if (-offset + drawW < W) {
-      image(bgImg, -offset + drawW * 2, 0, drawW, drawH);
-    }
-  }
+// ═══ BACKGROUND ═══
+function drawBg(sm){
+push();noStroke();
+for(let y=0;y<H;y+=4){let t=y/H;fill(lerp(180,255,t),lerp(100,180,t),lerp(200,150,t));rect(0,y,W,4)}
+pop();
+if(bgImg){let s=bgS*sm;let drH=H*.85,drW=drH*bgImg.width/bgImg.height,off=s%drW;
+imageMode(CORNER);image(bgImg,-off,0,drW,drH);image(bgImg,-off+drW,0,drW,drH);
+if(-off+drW<W)image(bgImg,-off+drW*2,0,drW,drH)}
+}
+function drawBgP(){push();noStroke();for(let p of bgP){push();translate(p.x,p.y);rotate(p.rot);fill(p.col[0],p.col[1],p.col[2],180);rect(-p.sz/2,-p.sz/3,p.sz,p.sz/2,2);pop()}pop()}
+function drawGnd(sm){
+push();noStroke();fill(120,80,50);rect(0,GROUND_Y,W,H-GROUND_Y);
+if(gndImg){let s=gS*sm;let drH=H-GROUND_Y+20,drW=drH*gndImg.width/gndImg.height,off=s%drW;let iY=GROUND_Y-20;
+imageMode(CORNER);image(gndImg,-off,iY,drW,drH);image(gndImg,-off+drW,iY,drW,drH);
+if(-off+drW<W)image(gndImg,-off+drW*2,iY,drW,drH)}
+fill(255,180,200,150);rect(0,GROUND_Y-3,W,5);pop()
 }
 
-function drawBgParticles() {
-  push();
-  noStroke();
-  for (let p of bgParticles) {
-    push();
-    translate(p.x, p.y);
-    rotate(p.rot);
-    fill(p.col[0], p.col[1], p.col[2], 180);
-    rect(-p.size/2, -p.size/3, p.size, p.size/2, 2);
-    pop();
-  }
-  pop();
+// ═══ HUD ═══
+function drawHUD(){
+push();textAlign(CENTER,TOP);textSize(38);textStyle(BOLD);
+fill(0,0,0,150);text(score.toString(),W/2+2,14+2);fill(255);text(score.toString(),W/2,14);
+if(combo>=2){textSize(22);let cc=combo>=10?[255,100,100]:combo>=5?[255,180,50]:[255,220,100];
+fill(0,0,0,150);text('COMBO '+combo,W/2+2,58+2);fill(cc[0],cc[1],cc[2]);text('COMBO '+combo,W/2,58)}
+// Quiz progress
+if(currentMap&&currentMap.questions&&gs!=='LOBBY'){
+textSize(16);fill(255,255,255,200);textStyle(NORMAL);
+text('문제 '+(qIdx+1)+'/'+currentMap.questions.length,W/2,88)
+}
+for(let i=0;i<maxH;i++){let x=25+i*38,y=25;if(i<hearts){fill(255,80,120);drawHeart(x,y,16)}else{fill(80,40,50);drawHeart(x,y,16)}}
+textAlign(RIGHT,TOP);textSize(28);textStyle(BOLD);
+fill(0,0,0,150);text('🪙 '+coins,W-20+2,20+2);fill(255,200,50);text('🪙 '+coins,W-20,20);
+textSize(14);textStyle(NORMAL);fill(255,255,255,180);
+let sp=Math.floor((gSpd-INIT_SPD)/(MAX_SPD-INIT_SPD)*100);text('SPD '+sp+'%',W-20,55);
+if(muted){fill(255,100,100,200);textSize(16);textAlign(LEFT,TOP);text('🔇',25,60)}
+pop()
+}
+function drawHeart(x,y,s){push();noStroke();beginShape();vertex(x,y+s*.3);
+bezierVertex(x-s,y-s*.5,x-s*.5,y-s,x,y-s*.3);bezierVertex(x+s*.5,y-s,x+s,y-s*.5,x,y+s*.3);
+endShape(CLOSE);pop()}
+
+// ═══ PAUSE ═══
+function drawPause(){
+push();fill(0,0,0,150);rect(0,0,W,H);textAlign(CENTER,CENTER);
+textSize(60);textStyle(BOLD);fill(255,220,100);text('⏸ 일시정지',W/2,H/2-20);
+textSize(22);textStyle(NORMAL);fill(255,255,255,200);text('P를 눌러서 계속하기',W/2,H/2+40);pop()
 }
 
-// ═══════════════════════════════════════════
-// GROUND
-// ═══════════════════════════════════════════
-function drawGround(speedMult) {
-  // Ground fill
-  push();
-  noStroke();
-  fill(120, 80, 50);
-  rect(0, GROUND_Y, W, H - GROUND_Y);
-
-  // Ground image
-  if (groundImg) {
-    let scroll = groundScroll * speedMult;
-    let drawH = H - GROUND_Y + 20;
-    let imgRatio = groundImg.width / groundImg.height;
-    let drawW = drawH * imgRatio;
-    let offset = scroll % drawW;
-    imageMode(CORNER);
-    // Position ground image so its top is at GROUND_Y
-    let imgY = GROUND_Y - 20;
-    image(groundImg, -offset, imgY, drawW, drawH);
-    image(groundImg, -offset + drawW, imgY, drawW, drawH);
-    if (-offset + drawW < W) {
-      image(groundImg, -offset + drawW * 2, imgY, drawW, drawH);
-    }
-  }
-
-  // Ground surface line (decorative)
-  fill(255, 180, 200, 150);
-  rect(0, GROUND_Y - 3, W, 5);
-  pop();
+// ═══ MAP COMPLETE ═══
+function drawMapComplete(){
+push();fill(0,0,0,160);rect(0,0,W,H);textAlign(CENTER,CENTER);
+textSize(60);textStyle(BOLD);fill(0,0,0,200);text('🎉 맵 완료!',W/2+3,H/2-140+3);fill(255,220,100);text('🎉 맵 완료!',W/2,H/2-140);
+if(currentMap){textSize(28);textStyle(NORMAL);fill(255,255,255);text(currentMap.name,W/2,H/2-80)}
+textSize(32);textStyle(BOLD);fill(255);text('점수: '+score,W/2,H/2-30);
+textSize(24);fill(100,255,100);text('✅ 정답: '+correctCount+'/'+currentMap.questions.length,W/2,H/2+10);
+let acc=Math.floor(correctCount/currentMap.questions.length*100);
+textSize(20);fill(255,200,50);text('정답률: '+acc+'%',W/2,H/2+40);
+let bs=mapScores[currentMap.id]||0;
+if(score>=bs&&score>0){let pulse=(Math.sin(fc*.1)+1)*.5;fill(255,220,100,200+pulse*55);textSize(26);textStyle(BOLD);text('🏆 신기록!',W/2,H/2+75)}
+else{fill(200,200,200);textSize(18);text('🏆 최고: '+bs,W/2,H/2+75)}
+let p2=(Math.sin(fc*.08)+1)*.5;fill(255,255,255,150+p2*105);textSize(24);textStyle(BOLD);
+text('로비로: L  |  다시하기: Space',W/2,H/2+130);pop()
 }
 
-// ═══════════════════════════════════════════
-// HUD
-// ═══════════════════════════════════════════
-function drawHUD() {
-  push();
-
-  // Score (top center)
-  textAlign(CENTER, TOP);
-  textSize(38); textStyle(BOLD);
-  fill(0, 0, 0, 150);
-  text(score.toString(), W/2 + 2, 14 + 2);
-  fill(255, 255, 255);
-  text(score.toString(), W/2, 14);
-
-  // Combo (below score)
-  if (combo >= 2) {
-    textSize(24);
-    let comboCol = combo >= 10 ? [255,100,100] : combo >= 5 ? [255,180,50] : [255,220,100];
-    fill(0,0,0,150);
-    text(`COMBO ${combo}`, W/2 + 2, 60 + 2);
-    fill(comboCol[0], comboCol[1], comboCol[2]);
-    text(`COMBO ${combo}`, W/2, 60);
-  }
-
-  // Hearts (top left)
-  for (let i = 0; i < maxHearts; i++) {
-    let x = 25 + i * 38;
-    let y = 25;
-    if (i < hearts) {
-      // Full heart
-      fill(255, 80, 120);
-      drawHeart(x, y, 16);
-    } else {
-      // Empty heart
-      fill(80, 40, 50);
-      drawHeart(x, y, 16);
-    }
-  }
-
-  // Coins (top right)
-  textAlign(RIGHT, TOP);
-  textSize(28); textStyle(BOLD);
-  fill(0,0,0,150);
-  text(`🪙 ${coins}`, W - 20 + 2, 20 + 2);
-  fill(255, 200, 50);
-  text(`🪙 ${coins}`, W - 20, 20);
-
-  // Speed indicator
-  textSize(16); textStyle(NORMAL);
-  fill(255,255,255,180);
-  let speedPct = Math.floor((gameSpeed - INIT_SPEED) / (MAX_SPEED - INIT_SPEED) * 100);
-  textAlign(RIGHT, TOP);
-  text(`SPD ${speedPct}%`, W - 20, 55);
-
-  // Mute indicator
-  if (muted) {
-    fill(255, 100, 100, 200);
-    textSize(16);
-    textAlign(LEFT, TOP);
-    text('🔇', 25, 60);
-  }
-
-  pop();
+// ═══ GAME OVER ═══
+function drawGameOver(){
+push();fill(0,0,0,160);rect(0,0,W,H);textAlign(CENTER,CENTER);
+textSize(72);textStyle(BOLD);fill(0,0,0,200);text('GAME OVER',W/2+3,H/2-100+3);fill(255,80,100);text('GAME OVER',W/2,H/2-100);
+textSize(34);textStyle(NORMAL);fill(255);text('점수: '+score,W/2,H/2-20);
+textSize(22);fill(255,200,50);text('🪙 코인: '+coins,W/2,H/2+15);
+let hs=currentMap?(mapScores[currentMap.id]||0):hiScore;
+if(score>=hs&&score>0){let pulse=(Math.sin(fc*.1)+1)*.5;fill(255,220,100,200+pulse*55);textSize(26);textStyle(BOLD);text('🏆 신기록!',W/2,H/2+55)}
+else{fill(200,200,200);textSize(20);textStyle(NORMAL);text('🏆 최고: '+hs,W/2,H/2+55)}
+let p2=(Math.sin(fc*.08)+1)*.5;fill(255,255,255,150+p2*105);textSize(24);textStyle(BOLD);
+text('🔄 다시하기: Space  |  🏠 로비: L',W/2,H/2+120);pop()
 }
 
-function drawHeart(x, y, sz) {
-  push();
-  noStroke();
-  beginShape();
-  vertex(x, y + sz * 0.3);
-  bezierVertex(x - sz, y - sz * 0.5, x - sz * 0.5, y - sz, x, y - sz * 0.3);
-  bezierVertex(x + sz * 0.5, y - sz, x + sz, y - sz * 0.5, x, y + sz * 0.3);
-  endShape(CLOSE);
-  pop();
+// ═══ INPUT ═══
+function keyPressed(){
+iA();
+if(gs==='LOBBY'){
+let maps=mapsData?mapsData.maps:[];
+if(keyCode===UP_ARROW||key==='w'||key==='W'){lobbySel=(lobbySel-1+maps.length)%maps.length;sLobby();return false}
+if(keyCode===DOWN_ARROW||key==='s'||key==='S'){lobbySel=(lobbySel+1)%maps.length;sLobby();return false}
+if(key===' '||keyCode===32){selectMap(maps[lobbySel]);return false}
+if(key==='m'||key==='M'){muted=!muted;return false}
+return
+}
+if(gs==='QUIZ_INTRO'||gs==='QUIZ_CHOOSING'){
+if(keyCode===UP_ARROW||key==='w'||key==='W'){if(player.lane>0){player.lane--;sLobby()}return false}
+if(keyCode===DOWN_ARROW||key==='s'||key==='S'){if(player.lane<3){player.lane++;sLobby()}return false}
+if(key==='1'){player.lane=0;sLobby();return false}
+if(key==='2'){player.lane=1;sLobby();return false}
+if(key==='3'){player.lane=2;sLobby();return false}
+if(key==='4'){player.lane=3;sLobby();return false}
+return
+}
+if(key===' '||keyCode===32){
+if(gs==='GAMEOVER'){resetGame();return false}
+if(gs==='MAP_COMPLETE'){backToLobby();return false}
+if(gs==='PLAYING')player.jump();
+return false}
+if(keyCode===DOWN_ARROW||key==='s'||key==='S'){if(gs==='PLAYING')player.slide();return false}
+if(key==='p'||key==='P'){if(gs==='PLAYING')gs='PAUSED';else if(gs==='PAUSED')gs='PLAYING';return false}
+if(key==='m'||key==='M'){muted=!muted;return false}
+if(key==='r'||key==='R'){if(gs==='GAMEOVER'||gs==='PLAYING')resetGame();return false}
+if(key==='l'||key==='L'){if(gs==='GAMEOVER'||gs==='MAP_COMPLETE')backToLobby();return false}
 }
 
-// ═══════════════════════════════════════════
-// PAUSE OVERLAY
-// ═══════════════════════════════════════════
-function drawPauseOverlay() {
-  push();
-  fill(0, 0, 0, 150);
-  rect(0, 0, W, H);
-  textAlign(CENTER, CENTER);
-  textSize(60); textStyle(BOLD);
-  fill(255, 220, 100);
-  text('⏸ 일시정지', W/2, H/2 - 20);
-  textSize(22); textStyle(NORMAL);
-  fill(255, 255, 255, 200);
-  text('P를 눌러서 계속하기', W/2, H/2 + 40);
-  pop();
+function selectMap(m){
+if(!m)return;
+if(m.file===null){currentMap=null;hiScore=parseInt(localStorage.getItem('cookieDashHi')||'0');resetGame();return}
+// Load map data
+fetch('assets/maps/'+m.file).then(r=>r.json()).then(data=>{
+currentMap=data;
+// Preload question count for lobby display
+m._qCount=data.questions.length;
+// Load best score
+try{mapScores[m.id]=parseInt(localStorage.getItem('cookieDash_map_'+m.id)||'0')}catch(e){}
+resetGame()
+}).catch(e=>{console.error('Failed to load map:',e)})
 }
 
-// ═══════════════════════════════════════════
-// GAME OVER SCREEN
-// ═══════════════════════════════════════════
-function drawGameOver() {
-  push();
-  fill(0, 0, 0, 160);
-  rect(0, 0, W, H);
-
-  textAlign(CENTER, CENTER);
-
-  // Game Over title
-  textSize(72); textStyle(BOLD);
-  fill(0,0,0,200);
-  text('GAME OVER', W/2 + 3, H/2 - 100 + 3);
-  fill(255, 80, 100);
-  text('GAME OVER', W/2, H/2 - 100);
-
-  // Score
-  textSize(36); textStyle(NORMAL);
-  fill(255, 255, 255);
-  text(`점수: ${score}`, W/2, H/2 - 20);
-
-  // Coins collected
-  textSize(24);
-  fill(255, 200, 50);
-  text(`🪙 코인: ${coins}`, W/2, H/2 + 20);
-
-  // High score
-  if (score >= highScore && score > 0) {
-    let pulse = (Math.sin(frameCnt * 0.1) + 1) * 0.5;
-    fill(255, 220, 100, 200 + pulse * 55);
-    textSize(28); textStyle(BOLD);
-    text('🏆 신기록!', W/2, H/2 + 60);
-  } else {
-    fill(200, 200, 200);
-    textSize(20); textStyle(NORMAL);
-    text(`🏆 최고: ${highScore}`, W/2, H/2 + 60);
-  }
-
-  // Restart prompt
-  let pulse2 = (Math.sin(frameCnt * 0.08) + 1) * 0.5;
-  fill(255, 255, 255, 150 + pulse2 * 105);
-  textSize(28); textStyle(BOLD);
-  text('🔄 다시하기: SPACE / 클릭', W/2, H/2 + 120);
-
-  pop();
+function mousePressed(){
+iA();
+if(gs==='LOBBY'){
+let maps=mapsData?mapsData.maps:[];
+let cardW=900,cardH=100,gap=15,startY=160;
+for(let i=0;i<maps.length;i++){
+let y=startY+i*(cardH+gap)-lobbyScroll;let x=W/2-cardW/2;
+if(mouseX>=x&&mouseX<=x+cardW&&mouseY>=y&&mouseY<=y+cardH){lobbySel=i;selectMap(maps[i]);return false}}
+return}
+if(gs==='GAMEOVER'){resetGame();return false}
+if(gs==='MAP_COMPLETE'){backToLobby();return false}
+if(gs==='PLAYING')player.jump();
+// Quiz mode: click on lane area to select
+if(gs==='QUIZ_CHOOSING'||gs==='QUIZ_INTRO'){
+for(let i=0;i<4;i++){if(mouseY>=LANE_Y[i]-40&&mouseY<=LANE_Y[i]+70){player.lane=i;sLobby();break}}
+}
+return false
 }
 
-// ═══════════════════════════════════════════
-// INPUT
-// ═══════════════════════════════════════════
-function keyPressed() {
-  initAudio();
-
-  if (key === ' ' || keyCode === 32) {
-    if (gameState === 'MENU') { resetGame(); return false; }
-    if (gameState === 'GAMEOVER') { resetGame(); return false; }
-    if (gameState === 'PLAYING') player.jump();
-    return false;
-  }
-
-  if (keyCode === DOWN_ARROW || key === 's' || key === 'S') {
-    if (gameState === 'PLAYING') player.slide();
-    return false;
-  }
-
-  if (key === 'p' || key === 'P') {
-    if (gameState === 'PLAYING') gameState = 'PAUSED';
-    else if (gameState === 'PAUSED') gameState = 'PLAYING';
-    return false;
-  }
-
-  if (key === 'm' || key === 'M') {
-    muted = !muted;
-    return false;
-  }
-
-  if (key === 'r' || key === 'R') {
-    if (gameState === 'GAMEOVER' || gameState === 'PLAYING') resetGame();
-    return false;
-  }
+// Touch
+let tSY=0;
+function touchStarted(){
+iA();
+if(gs==='LOBBY'){
+let maps=mapsData?mapsData.maps:[];
+let cardW=900,cardH=100,gap=15,startY=160;
+if(touches.length>0){for(let i=0;i<maps.length;i++){let y=startY+i*(cardH+gap)-lobbyScroll;let x=W/2-cardW/2;
+if(touches[0].x>=x&&touches[0].x<=x+cardW&&touches[0].y>=y&&touches[0].y<=y+cardH){lobbySel=i;selectMap(maps[i]);return false}}}
+return false}
+if(touches.length>0)tSY=touches[0].y;
+if(gs==='GAMEOVER'){resetGame();return false}
+if(gs==='MAP_COMPLETE'){backToLobby();return false}
+if(gs==='PLAYING')player.jump();
+if(gs==='QUIZ_CHOOSING'||gs==='QUIZ_INTRO'){
+if(touches.length>0){for(let i=0;i<4;i++){if(touches[0].y>=LANE_Y[i]-40&&touches[0].y<=LANE_Y[i]+70){player.lane=i;sLobby();break}}}
+}
+return false
+}
+function touchMoved(){
+if(gs==='PLAYING'&&touches.length>0){let dy=touches[0].y-tSY;if(dy>50){player.slide();tSY=touches[0].y}}
+return false
 }
 
-function mousePressed() {
-  initAudio();
-  if (gameState === 'MENU') { resetGame(); return false; }
-  if (gameState === 'GAMEOVER') { resetGame(); return false; }
-  if (gameState === 'PLAYING') player.jump();
-  return false;
+function windowResized(){
+let sc=Math.min(windowWidth/W,windowHeight/H);
+let cnv=document.querySelector('canvas');
+if(cnv){cnv.style.width=(W*sc)+'px';cnv.style.height=(H*sc)+'px'}
 }
 
-// Touch support
-let touchStartY = 0;
-function touchStarted() {
-  initAudio();
-  if (touches.length > 0) touchStartY = touches[0].y;
-  if (gameState === 'MENU') { resetGame(); return false; }
-  if (gameState === 'GAMEOVER') { resetGame(); return false; }
-  if (gameState === 'PLAYING') player.jump();
-  return false;
-}
-
-function touchMoved() {
-  if (gameState === 'PLAYING' && touches.length > 0) {
-    let dy = touches[0].y - touchStartY;
-    if (dy > 50) {
-      player.slide();
-      touchStartY = touches[0].y;
-    }
-  }
-  return false;
-}
-
-// ═══════════════════════════════════════════
-// RESIZE
-// ═══════════════════════════════════════════
-function windowResized() {
-  let scale = Math.min(windowWidth / W, windowHeight / H);
-  let cnv = document.querySelector('canvas');
-  if (cnv) {
-    cnv.style.width = (W * scale) + 'px';
-    cnv.style.height = (H * scale) + 'px';
-  }
-}
+// Load saved scores on init
+try{let keys=Object.keys(localStorage);for(let k of keys){if(k.startsWith('cookieDash_map_')){mapScores[k.replace('cookieDash_map_','')]=parseInt(localStorage.getItem(k))}}}catch(e){}
 </script>
 </body>
 </html>
